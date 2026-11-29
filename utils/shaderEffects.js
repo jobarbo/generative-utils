@@ -121,7 +121,8 @@ class ShaderEffects {
 			if (!entry?.config) continue;
 			const template = JSON.parse(JSON.stringify(entry.config));
 			const overrides = allOverrides[name];
-			if (overrides) Object.assign(template, JSON.parse(JSON.stringify(overrides)));
+			// overrides may still use a shader's old param names: the catalog entry converts them
+			if (overrides) Object.assign(template, this._migrateConfig(name, JSON.parse(JSON.stringify(overrides))));
 			template.enabled = false;
 			template.pass = template.pass || name;
 			this.effectTemplates[name] = template;
@@ -315,10 +316,33 @@ class ShaderEffects {
 	 * @param {*} value - New value
 	 */
 	updateEffectParam(effectName, paramName, value) {
-		if (this.effectsConfig[effectName] && this.effectsConfig[effectName][paramName] !== undefined) {
-			this.effectsConfig[effectName][paramName] = value;
+		const cfg = this.effectsConfig[effectName];
+		if (!cfg) return this;
+		if (cfg[paramName] !== undefined) {
+			cfg[paramName] = value;
+			return this;
 		}
+		// a param renamed in the catalog: its entry knows how to write the old name
+		const legacy = this._catalogEntry(effectName)?.legacyParams?.[paramName];
+		if (typeof legacy === "function") legacy(cfg, value);
 		return this;
+	}
+
+	/** Catalog entry an effect instance comes from ("zoom2" → zoom), or null. */
+	_catalogEntry(effectName) {
+		const root = this.effectsConfig?.[effectName]?.pass || String(effectName).replace(/\d+$/, "") || effectName;
+		return this.catalog?.[root] || null;
+	}
+
+	/**
+	 * Config written with a shader's old param names → current ones, through the
+	 * catalog entry's migrate() (see library/shaders/catalog.js). Same object back
+	 * when the entry has none or nothing is old.
+	 */
+	_migrateConfig(effectName, cfg) {
+		const root = String(effectName).replace(/\d+$/, "") || effectName;
+		const migrate = this.catalog?.[root]?.migrate;
+		return typeof migrate === "function" && cfg && typeof cfg === "object" ? migrate(cfg) : cfg;
 	}
 
 	/**
@@ -681,7 +705,8 @@ class ShaderEffects {
 
 		const next = {};
 		for (const name of order) {
-			const saved = savedEffects[name];
+			// saved before a shader's params were renamed: convert, or the old keys get dropped below
+			const saved = this._migrateConfig(savedEffects[name]?.pass || name, savedEffects[name]);
 			if (!saved || typeof saved !== "object") continue;
 
 			const root = String(name).replace(/\d+$/, "") || name;

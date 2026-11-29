@@ -3,12 +3,10 @@ precision mediump float;
 varying vec2 vTexCoord;
 
 uniform sampler2D uTexture;
-uniform float uTime;
-uniform float uZoomSpeed;
-uniform float uZoomAmount;     // static absolute zoom (1.0 = 1x, 2.0 = 2x in, 0.5 = 2x out)
-uniform float uZoomOutAmount;  // min zoom when animating
-uniform float uZoomInAmount;   // max zoom when animating
-uniform float uAnimateZoom;    // 0.0 = static, 1.0 = animate between out/in
+uniform float uTime;           // jump-free phase (catalog: _phase, advanced at timeMultiplier)
+uniform float uZoomAmount;     // base zoom (1.0 = 1x, 2.0 = 2x in, 0.5 = 2x out)
+uniform float uZoomSwing;      // animated: how far the zoom goes above the base
+uniform float uAnimateZoom;    // 0.0 = static at the base, 1.0 = oscillate base → base + swing
 uniform vec2 uCenter;
 uniform float uEasingMode;    // 0=sine, 1=linear, 2=ease-in, 3=ease-out, 4=ease-in-out, 5=bounce
 uniform float uOutOfBoundsMode; // 0=black, 1=clamp edge, 2=mirror tile, 3=transparent
@@ -86,21 +84,18 @@ void main() {
 	// Base UVs
 	vec2 uv = vTexCoord;
 
-	// Choose zoom factor:
-	// - If animation disabled, use absolute zoomAmount directly.
-	// - If animation enabled, oscillate smoothly between zoomOutAmount and zoomInAmount.
-	float zoom;
+	// Zoom factor: the base, plus (animated) an eased back-and-forth of uZoomSwing
+	// on top of it. Driving the base from sound / MIDI keeps working while it animates.
+	float zoom = uZoomAmount;
 	if (uAnimateZoom > 0.5) {
-		float phase = mod(uTime * uZoomSpeed, 24.0);
+		float phase = mod(uTime, 24.0);
 		float t;
 		if (phase < 12.0) {
 			t = applyEasing(phase / 12.0);          // zoom in: 0→1
 		} else {
 			t = applyEasing((24.0 - phase) / 12.0); // zoom out: 1→0 (mirrored)
 		}
-		zoom = mix(uZoomOutAmount, uZoomInAmount, t);
-	} else {
-		zoom = uZoomAmount;
+		zoom += uZoomSwing * t;
 	}
 
 	// Avoid degenerate scale

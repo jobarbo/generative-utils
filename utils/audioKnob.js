@@ -10,7 +10,7 @@
  *       .map('bass',   'symmetry', 'rotationSpeed', 0.5, 20)
  *       .map('energy', 'chromatic', 'amount',       0,   0.8)
  *       .map('beat',   'zoom',     'zoomAmount',    1.0, 1.2);
- *       .map('bass',   'zoom',     'zoomOutAmount', 1.2, 12, 0, 1, 1, 0.5); // ramp only after 50% “bass”
+ *       .map('bass',   'zoom',     'zoomAmount',    1.2, 12, 0, 1, 1, 0.5); // ramp only after 50% “bass”
  *
  *   In draw loop (via customDraw in sketch.js):
  *     audioKnob.update();

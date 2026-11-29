@@ -18,6 +18,9 @@
  *       someParam: 1.0,
  *       uniforms: { uSomeParam: "someParam", uTime: "shaderTime * timeMultiplier" },
  *     },
+ *     migrate(cfg) { … },          // optional: turn a config using old param names into the
+ *                                  // current ones (sketch overrides, saved panels, JSON imports)
+ *     legacyParams: { old(cfg, v) { … } }, // optional: old names written via updateEffectParam
  *   }
  *
  * Uniform expressions can use: shaderTime, shaderSeed, width, height, sizeScale,
@@ -242,25 +245,60 @@ const SHADER_CATALOG = {
 		dir: "zoom",
 		config: {
 			enabled: false,
-			zoomAmount: 1.0, // Static zoom level (1.0 = no zoom, 2.0 = 2x in, 0.5 = 2x out)
-			zoomSpeed: 0.8, // Animation speed
-			zoomOutAmount: 2.25, // Min zoom when animating
-			zoomInAmount: 4.5, // Max zoom when animating
-			animateZoom: 0.0, // 0.0 = static, 1.0 = animate between out/in
+			zoomAmount: 1.0, // Base zoom (1.0 = none, 2.0 = 2x in, 0.5 = 2x out) — the one to drive from sound / MIDI
+			animateZoom: 0.0, // 1.0 = oscillate from the base up to base + zoomSwing (and back)
+			zoomSwing: 1.0, // Animated: how far above the base the zoom goes
+			timeMultiplier: 0.8, // Animation speed (jump-free, see _phase)
 			easingMode: 4.0, // 0=sine, 1=linear, 2=ease-in, 3=ease-out, 4=ease-in-out, 5=bounce
 			outOfBoundsMode: 0.0, // 0=black, 1=clamp edge, 2=mirror tile, 3=transparent
 			center: [0.5, 0.5], // Zoom center point (normalized 0-1)
-			timeMultiplier: 0.0,
+			_phase: 0.0, // integrated from timeMultiplier — no jump when speed changes
 			uniforms: {
-				uTime: "shaderTime * timeMultiplier",
+				uTime: "_phase",
 				uOutOfBoundsMode: "outOfBoundsMode",
-				uZoomSpeed: "zoomSpeed",
 				uZoomAmount: "zoomAmount",
-				uZoomOutAmount: "zoomOutAmount",
-				uZoomInAmount: "zoomInAmount",
+				uZoomSwing: "zoomSwing",
 				uAnimateZoom: "animateZoom",
 				uCenter: "center",
 				uEasingMode: "easingMode",
+			},
+		},
+		/**
+		 * Configs written before the cleanup (zoomOutAmount / zoomInAmount /
+		 * zoomSpeed): sketch overrides, saved panels, JSON exports. Old model:
+		 * static = zoomAmount; animated = zoomOutAmount ↔ zoomInAmount at
+		 * shaderTime × timeMultiplier × zoomSpeed. Missing old keys = old defaults
+		 * (2.25, 4.5, speed 0.8, timeMultiplier 0 — i.e. frozen at zoomOutAmount).
+		 */
+		migrate(cfg) {
+			const legacy = "zoomOutAmount" in cfg || "zoomInAmount" in cfg || "zoomSpeed" in cfg || ("animateZoom" in cfg && !("zoomSwing" in cfg));
+			if (!legacy) return cfg;
+			const out = {...cfg};
+			const lo = Number(cfg.zoomOutAmount ?? 2.25);
+			const hi = Number(cfg.zoomInAmount ?? 4.5);
+			const speed = Number(cfg.zoomSpeed ?? 0.8) * Number(cfg.timeMultiplier ?? 0);
+			const animated = Number(cfg.animateZoom ?? 0) > 0.5;
+			if (animated) out.zoomAmount = lo; // animated, the old zoom started from (or sat at) its min
+			out.zoomSwing = hi - lo;
+			out.animateZoom = animated && speed > 0 ? 1 : 0; // timeMultiplier 0 froze it: that's static
+			out.timeMultiplier = speed;
+			delete out.zoomOutAmount;
+			delete out.zoomInAmount;
+			delete out.zoomSpeed;
+			return out;
+		},
+		/** Old param names written at runtime (e.g. audioKnob.map(…, "zoom", "zoomOutAmount", …)). */
+		legacyParams: {
+			zoomOutAmount(cfg, v) {
+				const top = cfg.zoomAmount + cfg.zoomSwing; // keep the old max where it was
+				cfg.zoomAmount = v;
+				cfg.zoomSwing = top - v;
+			},
+			zoomInAmount(cfg, v) {
+				cfg.zoomSwing = v - cfg.zoomAmount;
+			},
+			zoomSpeed(cfg, v) {
+				cfg.timeMultiplier = v;
 			},
 		},
 	},

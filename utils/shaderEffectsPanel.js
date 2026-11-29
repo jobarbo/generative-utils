@@ -1216,6 +1216,8 @@ class ShaderEffectsPanel {
 	_paramLabel(key, componentIndex, componentCount) {
 		const k = String(key).toLowerCase();
 		const labels = {
+			zoomamount: "zoom (base)",
+			zoomswing: "zoom swing (animated, above base)",
 			translationspeedx: "translation speed X",
 			translationspeedy: "translation speed Y",
 			translationmode: "translation mode (0–4)",
