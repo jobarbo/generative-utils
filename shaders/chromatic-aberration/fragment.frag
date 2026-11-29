@@ -6,6 +6,8 @@ uniform sampler2D uTexture;
 uniform float uTime;
 uniform float uSeed; // Random seed for noise variation
 uniform float uAmount; // Chromatic aberration intensity
+uniform float uNoiseScale; // Noise field frequency (cells across the frame, default 6)
+uniform float uNoiseSpeed; // Noise field drift per unit of time (default 0.2)
 
 float random(vec2 st, float seed) {
 	return fract(sin(dot(st.xy + seed, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -43,12 +45,12 @@ void main() {
 
 	float aberrationAmount = (uAmount > 0.0) ? uAmount : 0.0;
 
-	float noiseScale = 6.0;
-	vec2 noiseCoord = uv * noiseScale + uTime * 0.2;
+	vec2 noiseCoord = uv * uNoiseScale + uTime * uNoiseSpeed;
 	float noiseX = fbm(noiseCoord, uSeed + 234.567) * 2.0 - 1.0;
 	float noiseY = fbm(noiseCoord + vec2(100.0, 100.0), uSeed + 567.890) * 2.0 - 1.0;
 
-	vec2 intensityCoord = uv * 10.0 + uTime * 0.1;
+	// intensity field keeps its original ratio to the offset field (10 / 6, half speed)
+	vec2 intensityCoord = uv * uNoiseScale * (10.0 / 6.0) + uTime * uNoiseSpeed * 0.5;
 	float noiseIntensity = fbm(intensityCoord, uSeed + 890.234);
 	float scaledAberration = aberrationAmount * (0.5 + noiseIntensity * 1.5);
 

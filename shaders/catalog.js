@@ -399,10 +399,14 @@ const SHADER_CATALOG = {
 			enabled: true,
 			amount: 0.001,
 			timeMultiplier: 0.0,
+			noiseScale: 6.0, // noise field frequency
+			noiseSpeed: 0.2, // noise field drift (× uTime)
 			uniforms: {
 				uTime: "shaderTime * timeMultiplier",
 				uSeed: "shaderSeed + 777.0",
 				uAmount: "amount",
+				uNoiseScale: "noiseScale",
+				uNoiseSpeed: "noiseSpeed",
 			},
 		},
 	},
