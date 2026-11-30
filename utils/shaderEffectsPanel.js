@@ -1060,6 +1060,12 @@ class ShaderEffectsPanel {
 			ringspread: {min: 0, max: 1, step: 0.01},
 			ringgradient: {min: -1, max: 1, step: 0.01},
 			ringseed: {min: 0, max: 64, step: 1, integer: true},
+			drive: {min: 0, max: 1, step: 0.001}, // holes — the mapped value
+			softness: {min: 0, max: 0.5, step: 0.001},
+			lumabias: {min: 0, max: 1, step: 0.01},
+			holemode: {min: 0, max: 3, step: 1, integer: true}, // dark light color inverted
+			holecolor: {min: 0, max: 1, step: 0.001}, // per RGB component
+			noisescale: {min: 0.1, max: 40, step: 0.1},
 		};
 
 		if (exact[k]) {

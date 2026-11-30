@@ -346,6 +346,43 @@ const SHADER_CATALOG = {
 			},
 		},
 	},
+	// Threshold holes: map `drive` (sound / knob / pressure) — once it passes
+	// `threshold`, holes open along a drifting noise field and grow with it.
+	holes: {
+		dir: "holes",
+		config: {
+			enabled: false,
+			drive: 0.0, // the value to map (audio link, MIDI CC / note / pressure), 0–1
+			threshold: 0.4, // holes start opening above this
+			amount: 0.75, // how far they open at drive = 1 (1 ≈ the whole image)
+			softness: 0.05, // hole edge width
+			noiseScale: 4.0, // noise frequency (short-edge units)
+			octave: 3.0, // fbm octaves 1–6
+			lumaBias: 0.0, // 0 = pure noise, 1 = holes follow the image's dark areas
+			holeMode: 0.0, // 0 dark, 1 light, 2 holeColor, 3 inverted image
+			holeColor: [1.0, 0.2, 0.1],
+			invert: 0.0, // 1 = image visible only inside the holes
+			mix: 1.0,
+			timeMultiplier: 0.2, // noise drift speed
+			_phase: 0.0,
+			uniforms: {
+				uTime: "_phase",
+				uSeed: "shaderSeed + 1357.0",
+				uResolution: "[width, height]",
+				uDrive: "drive",
+				uThreshold: "threshold",
+				uAmount: "amount",
+				uSoftness: "softness",
+				uNoiseScale: "noiseScale",
+				uOctave: "octave",
+				uLumaBias: "lumaBias",
+				uHoleMode: "holeMode",
+				uHoleColor: "holeColor",
+				uInvert: "invert",
+				uMix: "mix",
+			},
+		},
+	},
 	colorQuantize: {
 		dir: "color-quantize",
 		config: {
