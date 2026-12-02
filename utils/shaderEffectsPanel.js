@@ -1066,6 +1066,14 @@ class ShaderEffectsPanel {
 			holemode: {min: 0, max: 3, step: 1, integer: true}, // dark light color inverted
 			holecolor: {min: 0, max: 1, step: 0.001}, // per RGB component
 			noisescale: {min: 0.1, max: 40, step: 0.1},
+			noisemode: {min: 0, max: 1, step: 1, integer: true}, // holes — perlin / random
+			randomcell: {min: 1, max: 64, step: 0.5}, // holes random grain — px @ short-edge 1000
+			flicker: {min: 0, max: 60, step: 0.5},
+			hotspots: {min: 0, max: 8, step: 1, integer: true},
+			hotspotseed: {min: 0, max: 64, step: 1, integer: true},
+			hotspotsize: {min: 0.02, max: 1.5, step: 0.01},
+			hotspotstrength: {min: 0, max: 1, step: 0.01},
+			hotspotdrift: {min: 0, max: 1, step: 0.01},
 		};
 
 		if (exact[k]) {
