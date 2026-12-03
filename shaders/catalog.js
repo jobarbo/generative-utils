@@ -347,8 +347,7 @@ const SHADER_CATALOG = {
 		},
 	},
 	// Threshold holes: map `drive` (sound / knob / pressure) — once it passes
-	// `threshold`, holes open and grow with it. noiseMode 0 = along a drifting
-	// perlin field, 1 = random grain gathered into hotspot regions.
+	// `threshold`, holes open along a drifting noise field and grow with it.
 	holes: {
 		dir: "holes",
 		config: {
@@ -365,15 +364,6 @@ const SHADER_CATALOG = {
 			invert: 0.0, // 1 = image visible only inside the holes
 			mix: 1.0,
 			timeMultiplier: 0.2, // noise drift speed
-			noiseMode: 0.0, // 0 perlin (blobs), 1 random (true noise grain)
-			// random mode
-			randomCell: 4.0, // grain cell, px @ short-edge 1000 (1 = finest)
-			flicker: 20.0, // reshuffles per time unit (× timeMultiplier), 0 = frozen
-			hotspots: 3.0, // regions the holes gather in, 0–8 (0 = anywhere)
-			hotspotSeed: 0.0, // integer: each value = a new layout of regions
-			hotspotSize: 0.35, // region radius, short-edge units
-			hotspotStrength: 0.85, // 0 = regions ignored, 1 = holes only inside them
-			hotspotDrift: 0.2, // how far the regions wander over time
 			_phase: 0.0,
 			uniforms: {
 				uTime: "_phase",
@@ -390,14 +380,6 @@ const SHADER_CATALOG = {
 				uHoleColor: "holeColor",
 				uInvert: "invert",
 				uMix: "mix",
-				uNoiseMode: "noiseMode",
-				uRandomCell: "randomCell",
-				uFlicker: "flicker",
-				uHotspots: "hotspots",
-				uHotspotSeed: "hotspotSeed",
-				uHotspotSize: "hotspotSize",
-				uHotspotStrength: "hotspotStrength",
-				uHotspotDrift: "hotspotDrift",
 			},
 		},
 	},

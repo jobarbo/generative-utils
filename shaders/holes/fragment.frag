@@ -1,11 +1,7 @@
 precision mediump float;
 
 // Holes — a driven value (sound / knob / pressure) above a threshold eats holes
-// in the image along a field. Below the threshold: untouched.
-//   noiseMode 0  perlin: a drifting, domain-warped fbm field (blobs)
-//   noiseMode 1  random: white noise per cell (grain), reshuffled `flicker`
-//                times per time unit, gathered into `hotspots` regions —
-//                change `hotspotSeed` for new regions.
+// in the image along a drifting noise field. Below the threshold: untouched.
 
 varying vec2 vTexCoord;
 
@@ -24,15 +20,6 @@ uniform float uHoleMode;   // 0 dark, 1 light, 2 holeColor, 3 inverted image
 uniform vec3 uHoleColor;
 uniform float uInvert;     // 1 = image shows only inside the holes
 uniform float uMix;
-uniform float uNoiseMode;  // 0 perlin, 1 random
-// random mode
-uniform float uRandomCell;      // grain cell, px @ short-edge 1000 (1 = per pixel on a 1000 px canvas)
-uniform float uFlicker;         // reshuffles per time unit (0 = frozen grain)
-uniform float uHotspots;        // number of regions 0–8 (0 = holes anywhere)
-uniform float uHotspotSeed;     // which regions (integer: each value = a new layout)
-uniform float uHotspotSize;     // region radius, short-edge units
-uniform float uHotspotStrength; // 0 = regions ignored, 1 = holes only inside them
-uniform float uHotspotDrift;    // how far the regions wander over time
 
 float random(vec2 st, float seed) {
 	return fract(sin(dot(st.xy + seed, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -63,58 +50,27 @@ float fbm(vec2 st, float seed) {
 	return value / max(norm, 0.0001);
 }
 
-/** 1 inside a region's core, fading to 0 at its radius. `q` in short-edge units. */
-float hotspotWeight(vec2 q, vec2 extent) {
-	if (uHotspots < 0.5) return 1.0;
-	float seed = floor(uHotspotSeed) * 13.17 + uSeed;
-	float w = 0.0;
-	for (int i = 0; i < 8; i++) {
-		float fi = float(i);
-		if (fi >= uHotspots) break;
-		vec2 h = vec2(random(vec2(fi, 1.3), seed), random(vec2(fi, 7.9), seed));
-		vec2 c = (0.1 + 0.8 * h) * extent;
-		float ph = fi * 2.4 + h.x * 6.2832;
-		c += uHotspotDrift * 0.25 * vec2(sin(uTime * 0.7 + ph), cos(uTime * 0.53 + ph * 1.3));
-		float r = max(uHotspotSize, 0.001) * (0.6 + 0.8 * random(vec2(fi, 3.3), seed));
-		w = max(w, 1.0 - smoothstep(0.0, r, length(q - c)));
-	}
-	return w;
-}
-
 void main() {
 	vec2 uv = vTexCoord;
 	vec4 tex = texture2D(uTexture, uv);
 
 	// short-edge = 1 so the holes stay round whatever the ratio
 	float shortEdge = max(min(uResolution.x, uResolution.y), 1.0);
-	vec2 q = uv * uResolution / shortEdge;
+	vec2 p = uv * uResolution / shortEdge * max(uNoiseScale, 0.01);
+
+	// domain-warped drift: the field moves and morphs instead of just sliding
+	vec2 drift = vec2(uTime * 0.31, -uTime * 0.23);
+	vec2 warp = vec2(fbm(p + drift, uSeed + 3.1), fbm(p - drift, uSeed + 7.7)) - 0.5;
+	float n = fbm(p + warp * 1.5 + drift * 0.5, uSeed);
+	// fbm piles up around 0.5: spread it so "open" sweeps the whole range
+	n = clamp((n - 0.5) * 1.8 + 0.5, 0.0, 1.0);
+
+	float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+	n = mix(n, luma, clamp(uLumaBias, 0.0, 1.0));
 
 	float t = clamp(uThreshold, 0.0, 0.999);
 	float open = clamp((uDrive - t) / (1.0 - t), 0.0, 1.0) * clamp(uAmount, 0.0, 1.0);
 	float soft = max(uSoftness, 0.0005);
-
-	float n;
-	if (uNoiseMode < 0.5) {
-		vec2 p = q * max(uNoiseScale, 0.01);
-		// domain-warped drift: the field moves and morphs instead of just sliding
-		vec2 drift = vec2(uTime * 0.31, -uTime * 0.23);
-		vec2 warp = vec2(fbm(p + drift, uSeed + 3.1), fbm(p - drift, uSeed + 7.7)) - 0.5;
-		n = fbm(p + warp * 1.5 + drift * 0.5, uSeed);
-		// fbm piles up around 0.5: spread it so "open" sweeps the whole range
-		n = clamp((n - 0.5) * 1.8 + 0.5, 0.0, 1.0);
-	} else {
-		// uniform white noise per cell: a share `open` of the cells are holes
-		vec2 cell = floor(q * 1000.0 / max(uRandomCell, 1.0));
-		float frame = mod(floor(uTime * max(uFlicker, 0.0)), 997.0);
-		n = random(cell, uSeed + frame * 1.618);
-		// outside the regions, push cells toward "never a hole"; the fade at a
-		// region's edge thins them out, so the holes spread outward as `open` grows
-		float k = clamp(uHotspotStrength, 0.0, 1.0) * (1.0 - hotspotWeight(q, uResolution / shortEdge));
-		n = mix(n, 1.0 + 2.0 * soft, k);
-	}
-
-	float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-	n = mix(n, luma, clamp(uLumaBias, 0.0, 1.0));
 	// open = 0 → no hole at all, even with a soft edge
 	float hole = (open <= 0.0) ? 0.0 : 1.0 - smoothstep(open - soft, open + soft, n);
 	if (uInvert > 0.5) hole = 1.0 - hole;
