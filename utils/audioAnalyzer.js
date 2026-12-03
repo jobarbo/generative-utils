@@ -182,6 +182,9 @@ class AudioAnalyzer {
 			throw new Error("p5.FFT unavailable — load p5.sound 0.2+ after p5.js 2.x");
 		}
 
+		// A new source replaces the previous one: release its stream first
+		if (this.mic || this.soundFile) this.stop();
+
 		// Apply options
 		if (options.fftBands) this.fftBands = options.fftBands;
 		if (options.fftSmoothing !== undefined) this.fftSmoothing = options.fftSmoothing;
@@ -189,7 +192,12 @@ class AudioAnalyzer {
 		if (options.beatThreshold !== undefined) this.beatThreshold = options.beatThreshold;
 		if (options.sensitivity !== undefined) this.sensitivity = options.sensitivity;
 		if (options.levelCurve !== undefined) this.levelCurve = options.levelCurve;
-		if (options.deviceId) this.micDeviceId = options.deviceId;
+		// per-source: a stale device from a previous init must not stick
+		this.micDeviceId = options.deviceId || null;
+		this.micDeviceLabel = null;
+		// strict: open exactly the requested input (S-1 / deviceId) or nothing —
+		// never fall back to the default input (the computer's own microphone)
+		this.strictInput = !!options.strict;
 
 		const fftSize = this._normalizeFftSize(this.fftBands);
 		this.fftBands = fftSize;
@@ -243,9 +251,9 @@ class AudioAnalyzer {
 	}
 
 	async _resolveInputDeviceId() {
-		if (this.micDeviceId) return this.micDeviceId;
-		if (!this.preferS1) return undefined;
-		if (!navigator.mediaDevices?.enumerateDevices) return undefined;
+		if (this.micDeviceId && !this.strictInput) return this.micDeviceId;
+		if (!this.preferS1 && !this.micDeviceId) return undefined;
+		if (!navigator.mediaDevices?.enumerateDevices) return this.micDeviceId || undefined;
 
 		try {
 			let devices = await navigator.mediaDevices.enumerateDevices();
@@ -260,12 +268,18 @@ class AudioAnalyzer {
 				}
 			}
 			const inputs = devices.filter((d) => d.kind === "audioinput");
+			if (this.micDeviceId) {
+				// strict deviceId: only if that input is plugged in
+				const dev = inputs.find((d) => d.deviceId === this.micDeviceId);
+				if (dev) this.micDeviceLabel = dev.label;
+				return dev ? dev.deviceId : undefined;
+			}
 			const s1 = inputs.find((d) => AudioAnalyzer.isLikelyS1AudioDevice(d.label));
 			if (s1) {
 				this.micDeviceLabel = s1.label;
 				return s1.deviceId;
 			}
-			console.warn("[AudioAnalyzer] S-1 USB audio not found — falling back to default input");
+			console.warn(`[AudioAnalyzer] S-1 USB audio not found${this.strictInput ? " — input stays closed" : " — falling back to default input"}`);
 		} catch (err) {
 			console.warn("[AudioAnalyzer] enumerateDevices failed:", err);
 		}
@@ -311,7 +325,12 @@ class AudioAnalyzer {
 			}
 
 			const deviceId = await this._resolveInputDeviceId();
+			if (!this.mic) return; // stopped while resolving
 			const um = this.mic.node;
+			if (this.strictInput && !deviceId) {
+				this.sourceError = this.preferS1 ? "S-1 USB audio not found" : "audio input not found";
+				return;
+			}
 
 			const onOpen = () => {
 				this._watchMicOpen();
@@ -320,7 +339,7 @@ class AudioAnalyzer {
 				this.sourceError = err?.message || String(err);
 				console.error("[AudioAnalyzer] Audio input open failed:", err);
 				// Fallback to default input once if a specific device was requested
-				if (deviceId && um?.open) {
+				if (deviceId && um?.open && !this.strictInput) {
 					console.warn("[AudioAnalyzer] retrying default audio input");
 					um.open()
 						.then(onOpen)
@@ -362,6 +381,12 @@ class AudioAnalyzer {
 		this._unlockBound = true;
 
 		const unlock = (e) => {
+			// Already listening: do nothing. Tone's UserMedia.open() closes a live
+			// stream before reopening it, so every key / click used to cut the input
+			// for a moment — the level dropped then jumped back, read as a beat /
+			// energy spike, and everything mapped to the sound twitched.
+			const ac = typeof getAudioContext === "function" ? getAudioContext() : null;
+			if (this.micOpened && this.mic?.node?.state === "started" && (!ac || ac.state === "running")) return;
 			// Ignore UI overlays — only canvas/page unlocks mic
 			const t = e?.target;
 			if (
@@ -415,6 +440,9 @@ class AudioAnalyzer {
 	 * @returns {{ code: string, label: string, ok: boolean, receiving: boolean }}
 	 */
 	getSourceStatus() {
+		if (this.sourceType === "off") {
+			return {code: "off", label: "input off", ok: false, receiving: false};
+		}
 		if (!this.isInitialized) {
 			return {code: "not-init", label: "not init", ok: false, receiving: false};
 		}
@@ -425,7 +453,7 @@ class AudioAnalyzer {
 		}
 
 		if (this.sourceError) {
-			return {code: "denied", label: "source denied", ok: false, receiving: false};
+			return {code: "denied", label: /not found/.test(this.sourceError) ? this.sourceError : "source denied", ok: false, receiving: false};
 		}
 
 		if (this.sourceType === "microphone" || this.sourceType === "s1") {
@@ -634,12 +662,32 @@ class AudioAnalyzer {
 	 * Stop audio input
 	 */
 	stop() {
-		if (this.mic && typeof this.mic.stop === "function") {
-			this.mic.stop();
+		if (this.mic) {
+			try {
+				if (typeof this.mic.stop === "function") this.mic.stop();
+				// close the stream itself: ends the tracks, so the browser's
+				// "recording" indicator goes off
+				const um = this.mic.node;
+				if (um && typeof um.close === "function" && um.state === "started") um.close();
+				this.mic.disconnect?.();
+			} catch (err) {
+				console.warn("[AudioAnalyzer] stop failed:", err);
+			}
+			this.mic = null;
 		}
 		if (this.soundFile && typeof this.soundFile.stop === "function") {
 			this.soundFile.stop();
 		}
+		this.soundFile = null;
+		this.micOpened = false;
+		this.isReceiving = false;
+		this.sourceError = null;
+		this.sourceType = "off";
+		this.isInitialized = false;
+		// no input: levels go to rest instead of freezing on the last frame
+		for (const k of ["bass", "mid", "treble", "volume", "energy", "subBass", "lowMid", "highMid", "presence", "beatValue"]) this[k] = 0;
+		this.isBeat = false;
+		this.spectrum = [];
 		return this;
 	}
 
