@@ -476,12 +476,16 @@ const SHADER_CATALOG = {
 			timeMultiplier: 0.0,
 			noiseScale: 6.0, // noise field frequency
 			noiseSpeed: 0.2, // noise field drift (× uTime)
+			hue: 0.0, // fringe hue override, degrees 0–360
+			hueAmount: 0.0, // 0 = normal RGB fringes, 1 = fringes all in `hue`
 			uniforms: {
 				uTime: "shaderTime * timeMultiplier",
 				uSeed: "shaderSeed + 777.0",
 				uAmount: "amount",
 				uNoiseScale: "noiseScale",
 				uNoiseSpeed: "noiseSpeed",
+				uHue: "hue",
+				uHueAmount: "hueAmount",
 			},
 		},
 	},

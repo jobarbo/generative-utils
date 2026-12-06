@@ -8,6 +8,12 @@ uniform float uSeed; // Random seed for noise variation
 uniform float uAmount; // Chromatic aberration intensity
 uniform float uNoiseScale; // Noise field frequency (cells across the frame, default 6)
 uniform float uNoiseSpeed; // Noise field drift per unit of time (default 0.2)
+uniform float uHue;        // fringe hue override, degrees 0–360
+uniform float uHueAmount;  // 0 = normal RGB split, 1 = fringes all in uHue
+
+vec3 hueColor(float deg) {
+	return clamp(abs(mod(deg / 60.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
 
 float random(vec2 st, float seed) {
 	return fract(sin(dot(st.xy + seed, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -71,10 +77,12 @@ void main() {
 	greenDiff *= saturationLevel;
 	blueDiff *= saturationLevel;
 
-	gl_FragColor = vec4(
-		originalColor.r + redDiff,
-		originalColor.g + greenDiff,
-		originalColor.b + blueDiff,
-		1.0
-	);
+	vec3 split = originalColor.rgb + vec3(redDiff, greenDiff, blueDiff);
+
+	// hue override: wherever the channels separate, pull the pixel toward one
+	// colour instead of the red / green / blue fringes (both sides of an edge)
+	float fringe = clamp(max(max(abs(redDiff), abs(greenDiff)), abs(blueDiff)), 0.0, 1.0);
+	vec3 locked = mix(originalColor.rgb, hueColor(uHue), fringe);
+
+	gl_FragColor = vec4(mix(split, locked, clamp(uHueAmount, 0.0, 1.0)), 1.0);
 }
