@@ -25,6 +25,9 @@
 
 	const CONTROLS_STORAGE_KEY = "fx_longform2:controlsPanel";
 
+	// Select option that reveals the row's manual value field (ui def `manual`)
+	const MANUAL_OPTION = "__manual__";
+
 	const FORMATTERS = {
 		compactNumber(n) {
 			if (n >= 1000000) {
@@ -104,10 +107,42 @@
 
 	function coerceImportedValue(currentValue, raw) {
 		if (typeof currentValue === "number") {
-			const num = String(raw).includes(".") ? parseFloat(raw) : parseInt(raw, 10);
+			// Number() (not parseInt) so "1e-7" stays 1e-7
+			const num = Number(raw);
 			return Number.isNaN(num) ? currentValue : num;
 		}
 		return raw;
+	}
+
+	// "0,5" / " 1e-7 " → number, else NaN
+	function parseManualValue(text) {
+		const s = String(text).trim().replace(",", ".");
+		return s === "" ? NaN : Number(s);
+	}
+
+	// The option's own value (keeps numbers numbers), or undefined if not listed
+	function findOptionValue(p, def, raw) {
+		const values = def.optionsKey && Array.isArray(p.options[def.optionsKey]) ? p.options[def.optionsKey] : [];
+		return values.find((v) => String(v) === raw);
+	}
+
+	// A manual control holding a value that is not one of its options shows it
+	// in the text field; anything else selects the matching option.
+	function setControlValue(select, def, p, value) {
+		const field = select.manualField;
+		const isManual = !!field && typeof value === "number" && Number.isFinite(value) && findOptionValue(p, def, String(value)) === undefined;
+		if (isManual) {
+			select.value = MANUAL_OPTION;
+			field.value = String(value);
+		} else {
+			setSelectValue(select, value);
+		}
+		syncManualField(select);
+	}
+
+	function syncManualField(select) {
+		const field = select.manualField;
+		if (field) field.hidden = select.value !== MANUAL_OPTION;
 	}
 
 	function applyCurrentSnapshot(p, incoming) {
@@ -130,6 +165,20 @@
 			const raw = select.value;
 			if (def.kind === "palette") {
 				p.current[key] = raw === "(random)" ? "" : raw;
+				continue;
+			}
+
+			if (raw === MANUAL_OPTION) {
+				// Invalid / empty field: keep the previous value
+				const num = parseManualValue(select.manualField?.value);
+				if (Number.isFinite(num)) p.current[key] = num;
+				continue;
+			}
+
+			// Restore the option's own type (a manual number may have replaced a string key)
+			const optionValue = def.manual ? findOptionValue(p, def, raw) : undefined;
+			if (optionValue !== undefined) {
+				p.current[key] = optionValue;
 				continue;
 			}
 
@@ -172,7 +221,7 @@
 			if (def.kind === "palette") {
 				setSelectValue(select, currentValue || "(random)");
 			} else if (currentValue !== undefined) {
-				setSelectValue(select, currentValue);
+				setControlValue(select, def, p, currentValue);
 			}
 		}
 	}
@@ -588,6 +637,33 @@
 				fillSelect(select, values, {formatter});
 			}
 
+			// Manual value: a "custom…" option reveals a free number field.
+			// def.manual is the field's hint (e.g. "×" for a multiplier).
+			if (def.manual && def.kind !== "palette") {
+				ensureOption(select, MANUAL_OPTION, "custom…");
+				const field = document.createElement("input");
+				field.type = "text";
+				field.inputMode = "decimal";
+				field.className = "select-row__manual";
+				field.id = `${selectId}-manual`;
+				field.placeholder = typeof def.manual === "string" ? def.manual : "value";
+				field.title = field.placeholder;
+				field.spellcheck = false;
+				field.hidden = true;
+				row.appendChild(field);
+				select.manualField = field;
+				select.addEventListener("change", () => {
+					syncManualField(select);
+					if (!field.hidden) field.focus();
+				});
+				// Enter in the field = Apply
+				field.addEventListener("keydown", (e) => {
+					if (e.key !== "Enter") return;
+					e.preventDefault();
+					document.getElementById("param-apply")?.click();
+				});
+			}
+
 			const currentValue = p.current[key];
 			if (def.kind === "palette") {
 				if (currentValue) {
@@ -596,7 +672,7 @@
 					setSelectValue(select, "(random)");
 				}
 			} else if (currentValue !== undefined) {
-				setSelectValue(select, currentValue);
+				setControlValue(select, def, p, currentValue);
 			}
 		}
 
